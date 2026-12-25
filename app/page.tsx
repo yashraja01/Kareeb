@@ -1,18 +1,41 @@
 "use client";
 
-import { useRef, useState } from "react";
-import type { NoteResult } from "@/lib/types";
+import { useEffect, useRef, useState } from "react";
+import { addNote, emptyMemory, loadMemory, saveMemory } from "@/lib/memory";
+import type { Memory, NotePerson, NoteResult } from "@/lib/types";
+import { Review } from "./review";
 
 const MAX_SECONDS = 28; // Saaras accepts clips of up to 30 seconds
 
+const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
+const pretty = (date: string) =>
+  new Date(`${date}T00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+
 export default function Home() {
+  const [memory, setMemory] = useState<Memory>(emptyMemory);
   const [status, setStatus] = useState<"idle" | "recording" | "thinking">("idle");
   const [typed, setTyped] = useState("");
   const [result, setResult] = useState<NoteResult | null>(null);
   const [error, setError] = useState("");
   const recorder = useRef<MediaRecorder | null>(null);
 
+  // localStorage only exists in the browser, so read it after the first render.
+  useEffect(() => setMemory(loadMemory()), []);
+
+  function remember(people: NotePerson[]) {
+    if (!result) return;
+    const updated = addNote(memory, result.transcript, people, today());
+    try {
+      saveMemory(updated);
+      setMemory(updated);
+      setResult(null);
+    } catch {
+      setError("I couldn't save that. Your browser storage may be full or blocked.");
+    }
+  }
+
   async function send(form: FormData) {
+    memory.people.forEach((p) => form.append("known", p.name));
     setStatus("thinking");
     setError("");
     setResult(null);
@@ -66,7 +89,7 @@ export default function Home() {
 
       <button
         className={`mic ${status}`}
-        disabled={status === "thinking"}
+        disabled={status === "thinking" || !!result}
         onClick={() => (status === "recording" ? recorder.current?.stop() : record())}
       >
         {{ idle: "Tell me something", recording: "Listening… tap to stop", thinking: "Remembering…" }[status]}
@@ -80,24 +103,25 @@ export default function Home() {
           maxLength={2000}
           onChange={(e) => setTyped(e.target.value)}
         />
-        <button disabled={status !== "idle" || !typed.trim()}>Save</button>
+        <button disabled={status !== "idle" || !!result || !typed.trim()}>Tell</button>
       </form>
 
       {error && <p role="alert" className="error">{error}</p>}
 
-      {result && (
-        <section aria-live="polite">
-          <blockquote>{result.transcript}</blockquote>
-          <p><strong>{result.note.reply}</strong></p>
-          {result.audio && <audio controls autoPlay src={`data:audio/wav;base64,${result.audio}`} />}
-          {result.note.people.map((p, i) => (
-            <article key={i}>
-              <h2>{p.name} {p.spoke && <small>you spoke</small>}</h2>
+      {result && <Review result={result} onSave={remember} onDiscard={() => setResult(null)} />}
+
+      {memory.people.length > 0 && (
+        <section aria-label="Your people">
+          <h2>Your people</h2>
+          {memory.people.map((p) => (
+            <article key={p.name}>
+              <h3>{p.name}</h3>
+              <small>{p.lastSpoke ? `Last talked ${pretty(p.lastSpoke)}` : "No call recorded yet"}</small>
               <ul>
-                {p.facts.map((f, j) => <li key={j}>{f}</li>)}
-                {p.events.map((e, j) => <li key={`e${j}`}>{e.what}: {e.date || "date unknown"}</li>)}
+                {p.events.map((e, i) => <li key={`e${i}`}><strong>{e.what}</strong>{e.date && `, ${pretty(e.date)}`}</li>)}
+                {p.facts.map((f, i) => <li key={i}>{f.text}</li>)}
               </ul>
-              {p.followUp && <p>Ask next: {p.followUp}</p>}
+              {p.followUp && <p className="ask">Ask next: {p.followUp}</p>}
             </article>
           ))}
         </section>

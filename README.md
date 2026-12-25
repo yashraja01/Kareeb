@@ -6,7 +6,7 @@ Built for the Sarvam Year-End Hackathon, **Call Family More** track.
 
 **How it works:** Saaras listens, Sarvam 105B understands, Bulbul speaks.
 
-**Status:** early build. You can speak or type a note, see the people, facts and dates in it, and hear a reply. Saving notes and the family radar come next.
+**Status:** early build. You can speak or type a note, hear a reply, correct what Kareeb understood, and save it. Everything saved stays in your browser. Notes are sent to Sarvam to be understood. The family radar comes next.
 
 ## Setup
 

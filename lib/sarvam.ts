@@ -43,6 +43,12 @@ function eventDate(date: string, weekday: string): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "";
 }
 
+/** "Joins next Monday" is wrong a week later, so facts lose relative days. Events keep the real date. */
+const RELATIVE_DAY = /,?\s*\b(?:on )?(?:today|tomorrow|yesterday|(?:next|this|last) (?:week|month|\w+day))\b/gi;
+
+/** A death must never become an upcoming event or a cheerful nudge. */
+const DEATH = /\b(?:deceased|died|demise|dehant|passed away|passing)\b|^death$/i;
+
 const text = { type: "string" };
 const object = (properties: Record<string, object>) => ({
   type: "object",
@@ -51,56 +57,74 @@ const object = (properties: Record<string, object>) => ({
   additionalProperties: false,
 });
 const noteSchema = object({
-  reply: text,
   replyLanguage: { type: "string", enum: ["hi-IN", "en-IN"] },
+  reply: text,
   people: {
     type: "array",
     items: object({
       name: text,
       spoke: { type: "boolean" },
-      facts: { type: "array", items: text },
       events: {
         type: "array",
         items: object({ what: text, weekday: { type: "string", enum: ["", ...WEEKDAYS] }, date: text }),
       },
+      facts: { type: "array", items: text },
       followUp: text,
     }),
   },
 });
 
-const instructions = () => `You are Kareeb, a warm helper who remembers things about the user's family and friends.
+const instructions = (knownNames: string[]) => `You are Kareeb, a warm helper who remembers things about the user's family and friends.
 Turn the user's note into JSON. Extract only what the note says. Never invent details.
 Today is ${WEEKDAYS[weekdayOf(indiaDate())]}, ${indiaDate()}. Tomorrow is ${indiaDate(1)}.
+People already saved: ${JSON.stringify(knownNames)}. If the note means one of them, use exactly that name.
 
-- reply: one short, warm sentence confirming what you will remember, in the note's language. Write Hindi in Devanagari. For death or illness, be gentle and offer sympathy.
-- replyLanguage: "en-IN" if the reply is English, otherwise "hi-IN".
-- people: one entry for each person the note gives information about, except the user. Keep names as spoken, such as "Mausi".
+- replyLanguage: "en-IN" if the note is written in English, even if it uses words like "bhaiya" or "Nani". "hi-IN" if it is Hindi or Hinglish.
+- reply: one short, warm sentence in replyLanguage confirming what you will remember. Write Hindi in Devanagari. For death or illness, be gentle and offer sympathy.
+- people: one entry for each person the note gives information about, except the user. Write names in English letters as spoken, such as "Mausi" or "Dadi".
 - spoke: true only if the user says they already talked to or met that person. Plans to call are false.
-- facts: short English sentences worth remembering.
-- events: dated plans. If the note names a weekday, such as "next Monday" or "shukravar", set weekday and leave date "". Otherwise weekday is "" and date is YYYY-MM-DD, or "" if the exact day is unclear. For a day and month without a year, use the next time it occurs.
+- events: every plan or occasion with a day or date must go here, including anything the user wants to do for that person, such as "Call Nana". If the note names a weekday, such as "next Monday" or "shukravar", set weekday and leave date "". Otherwise weekday is "" and date is YYYY-MM-DD, or "" if the exact day is unclear. For a day and month without a year, use the next time it occurs. "Kal" and "parso" can be past or future: use the verb to decide. A death is a fact, never an event.
+- facts: short English sentences worth remembering for months. Leave out that the user spoke to them. Never use relative days such as "yesterday" or "next Monday": and never put dates here: they belong in events.
 - followUp: one short, kind English question to ask that person next time, or "" if they have died.
 
 Example note: Bua se baat hui, unka beta Aman agle Tuesday ko Delhi shift ho raha hai
-Example JSON: {"reply":"ठीक है, याद रखूँगी कि बुआ का बेटा अमन अगले मंगलवार को दिल्ली शिफ्ट हो रहा है।","replyLanguage":"hi-IN","people":[{"name":"Bua","spoke":true,"facts":["Her son Aman is moving to Delhi."],"events":[],"followUp":"How do you feel about Aman moving?"},{"name":"Aman","spoke":false,"facts":["He is Bua's son.","He is moving to Delhi."],"events":[{"what":"Moves to Delhi","weekday":"Tuesday","date":""}],"followUp":"How is Delhi?"}]}`;
+Example JSON: {"replyLanguage":"hi-IN","reply":"ठीक है, याद रखूँगी कि बुआ का बेटा अमन अगले मंगलवार को दिल्ली शिफ्ट हो रहा है।","people":[{"name":"Bua","spoke":true,"events":[],"facts":["Her son is Aman."],"followUp":"How do you feel about Aman moving?"},{"name":"Aman","spoke":false,"events":[{"what":"Moves to Delhi","weekday":"Tuesday","date":""}],"facts":["He is Bua's son."],"followUp":"How is Delhi?"}]}
+
+Example note: I need to call Tauji tomorrow, he loves old Kishore Kumar songs
+Example JSON: {"replyLanguage":"en-IN","reply":"Got it, I'll remember to have you call Tauji tomorrow, and that he loves Kishore Kumar.","people":[{"name":"Tauji","spoke":false,"events":[{"what":"Call Tauji","weekday":"","date":"${indiaDate(1)}"}],"facts":["He loves old Kishore Kumar songs."],"followUp":"Which Kishore Kumar song is your favourite?"}]}
+
+Example note: Chachu se baat hui, unka interview ${indiaDate(20).slice(8)} tareekh ko hai
+Example JSON: {"replyLanguage":"hi-IN","reply":"ठीक है, याद रखूँगी कि चाचू का इंटरव्यू आने वाला है।","people":[{"name":"Chachu","spoke":true,"events":[{"what":"Interview","weekday":"","date":"${indiaDate(20)}"}],"facts":[],"followUp":"How is your interview preparation going?"}]}`;
 
 /** Sarvam 105B: turn a loose family note into structured details. */
-export async function understand(transcript: string): Promise<FamilyNote> {
+export async function understand(transcript: string, knownNames: string[]): Promise<FamilyNote> {
   const data = await call("/v2/chat/completions", {
     model: "sarvam-105b-conversations", // replies in under a second, without a reasoning step
-    temperature: 0.2,
+    temperature: 0,
     messages: [
-      { role: "system", content: instructions() },
+      { role: "system", content: instructions(knownNames) },
       { role: "user", content: transcript },
     ],
     response_format: { type: "json_schema", json_schema: { name: "family_note", strict: true, schema: noteSchema } },
   });
   const note = JSON.parse(data.choices[0].message.content);
   if (!note.reply) throw new Error("Sarvam 105B returned an empty note.");
+  note.people = note.people.filter((p: { name: string }) => p.name.trim());
+  if (note.people.length === 0) {
+    // Nothing will be saved, so don't let the reply promise otherwise.
+    note.reply =
+      note.replyLanguage === "en-IN"
+        ? "I only keep track of family and friends. Who is this about?"
+        : "मैं बस परिवार और दोस्तों की बातें याद रखती हूँ। यह किसके बारे में है?";
+  }
   for (const person of note.people) {
-    person.events = person.events.map((e: { what: string; date: string; weekday: string }) => ({
-      what: e.what,
-      date: eventDate(e.date, e.weekday),
-    }));
+    person.facts = person.facts.map((fact: string) => fact.replace(RELATIVE_DAY, "").trim());
+    person.events = person.events
+      .filter((e: { what: string }) => !DEATH.test(e.what))
+      .map((e: { what: string; date: string; weekday: string }) => ({
+        what: e.what,
+        date: eventDate(e.date, e.weekday),
+      }));
   }
   return note;
 }

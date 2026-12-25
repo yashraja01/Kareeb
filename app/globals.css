@@ -28,3 +28,24 @@ article { margin-top: 12px; padding: 16px; border-radius: 14px; background: #fff
 .quiet { background: #f6e3d3; color: #3a2218; }
 .actions { margin-top: 16px; }
 .ask { margin: 0; color: #b83f1d; }
+.nudge { margin-top: 24px; padding: 18px; border-radius: 18px; background: #ffdcae; }
+.nudge h2 { margin: 0; }
+.nudge p { margin: 4px 0 10px; }
+.nudge .row { flex-wrap: wrap; }
+.line { font-size: 20px; font-weight: 600; }
+.pick { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+select { min-height: 44px; padding: 0 10px; border: 1px solid #dcbfa6; border-radius: 12px; background: #fff; color: inherit; font: inherit; }
+.radar { display: block; width: 100%; margin-top: 12px; }
+.ring { fill: none; stroke: #ecd0b5; }
+.ring.due { stroke: #b83f1d; stroke-dasharray: 4 5; }
+.you { fill: #3a2218; }
+.radar text { font-size: 13px; font-weight: 600; text-anchor: middle; fill: #3a2218; }
+.radar .you-label { fill: #fff; font-size: 12px; }
+.dot { transition: transform 0.9s ease-out; }
+.dot.close { fill: #33704b; }
+.dot.drifting { fill: #d9822b; }
+.dot.far { fill: #b83f1d; }
+.dot:focus-visible { outline: 3px solid #3a2218; outline-offset: 2px; }
+.pulse { opacity: 0.45; animation: pulse 1.6s ease-out infinite; }
+@keyframes pulse { to { transform: scale(2.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dot { transition: none; } .pulse { animation: none; opacity: 0.3; transform: scale(1.5); } }

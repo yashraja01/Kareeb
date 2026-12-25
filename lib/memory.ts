@@ -2,11 +2,18 @@
 import type { Memory, NotePerson, Person } from "./types";
 
 const KEY = "kareeb";
-export const emptyMemory: Memory = { people: [], notes: [] };
+export const emptyMemory: Memory = { people: [], notes: [], persona: "aunty" };
 
-export function loadMemory(): Memory {
+const newPerson = (name: string, today: string): Person => ({
+  name, lastSpoke: "", facts: [], events: [], followUp: "",
+  addedOn: today, everyDays: 14, hardNewsOn: "", passedAway: false,
+});
+
+export function loadMemory(today: string): Memory {
   try {
-    return { ...emptyMemory, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
+    const saved: Memory = { ...emptyMemory, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
+    // Fill in fields that older versions did not save.
+    return { ...saved, people: saved.people.map((p) => ({ ...newPerson(p.name, today), ...p })) };
   } catch {
     return emptyMemory;
   }
@@ -25,7 +32,7 @@ export function addNote(memory: Memory, text: string, found: NotePerson[], today
     const name = f.name.trim();
     if (!name) continue;
     const at = people.findIndex((p) => same(p.name, name));
-    const old: Person = people[at] ?? { name, lastSpoke: "", facts: [], events: [], followUp: "" };
+    const old: Person = people[at] ?? newPerson(name, today);
     const facts = f.facts.map((t) => t.trim()).filter((t) => t && !old.facts.some((o) => same(o.text, t)));
     const events = f.events.filter(
       (e) => e.what.trim() && !old.events.some((o) => same(o.what, e.what) && o.date === e.date),
@@ -36,9 +43,11 @@ export function addNote(memory: Memory, text: string, found: NotePerson[], today
       facts: [...old.facts, ...facts.map((t) => ({ text: t, learnedOn: today }))],
       events: [...old.events, ...events].sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999")),
       followUp: f.followUp || old.followUp,
+      hardNewsOn: f.hardNews ? today : old.hardNewsOn,
+      passedAway: old.passedAway || f.passedAway,
     };
     if (at < 0) people.push(updated);
     else people[at] = updated;
   }
-  return { people, notes: [...memory.notes, { text, date: today }] };
+  return { ...memory, people, notes: [...memory.notes, { text, date: today }] };
 }

@@ -2,10 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { addNote, emptyMemory, loadMemory, saveMemory } from "@/lib/memory";
-import type { Memory, NotePerson, NoteResult } from "@/lib/types";
+import { PERSONAS, type PersonaId } from "@/lib/personas";
+import { findNudges, upcoming } from "@/lib/radar";
+import type { Memory, NotePerson, NoteResult, Person } from "@/lib/types";
+import { NudgeCard } from "./nudge";
+import { Radar } from "./radar";
 import { Review } from "./review";
 
 const MAX_SECONDS = 28; // Saaras accepts clips of up to 30 seconds
+
+const EVERY = { 3: "every few days", 7: "every week", 14: "every 2 weeks", 30: "every month", 90: "every 3 months" };
 
 const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
 const pretty = (date: string) =>
@@ -13,6 +19,7 @@ const pretty = (date: string) =>
 
 export default function Home() {
   const [memory, setMemory] = useState<Memory>(emptyMemory);
+  const [later, setLater] = useState<string[]>([]); // nudges put off until the next visit
   const [status, setStatus] = useState<"idle" | "recording" | "thinking">("idle");
   const [typed, setTyped] = useState("");
   const [result, setResult] = useState<NoteResult | null>(null);
@@ -20,19 +27,27 @@ export default function Home() {
   const recorder = useRef<MediaRecorder | null>(null);
 
   // localStorage only exists in the browser, so read it after the first render.
-  useEffect(() => setMemory(loadMemory()), []);
+  useEffect(() => setMemory(loadMemory(today())), []);
 
-  function remember(people: NotePerson[]) {
-    if (!result) return;
-    const updated = addNote(memory, result.transcript, people, today());
+  const nudge = findNudges(memory.people, today()).find((n) => !later.includes(n.person.name));
+
+  function save(updated: Memory): boolean {
     try {
       saveMemory(updated);
       setMemory(updated);
-      setResult(null);
+      return true;
     } catch {
       setError("I couldn't save that. Your browser storage may be full or blocked.");
+      return false;
     }
   }
+
+  function remember(people: NotePerson[]) {
+    if (result && save(addNote(memory, result.transcript, people, today()))) setResult(null);
+  }
+
+  const updatePerson = (name: string, change: Partial<Person>) =>
+    save({ ...memory, people: memory.people.map((p) => (p.name === name ? { ...p, ...change } : p)) });
 
   async function send(form: FormData) {
     memory.people.forEach((p) => form.append("known", p.name));
@@ -110,18 +125,49 @@ export default function Home() {
 
       {result && <Review result={result} onSave={remember} onDiscard={() => setResult(null)} />}
 
+      {!result && nudge && (
+        <NudgeCard
+          key={`${nudge.person.name}-${memory.persona}`}
+          nudge={nudge}
+          persona={memory.persona}
+          onTalked={() => updatePerson(nudge.person.name, { lastSpoke: today() })}
+          onLater={() => setLater([...later, nudge.person.name])}
+        />
+      )}
+
       {memory.people.length > 0 && (
         <section aria-label="Your people">
           <h2>Your people</h2>
-          {memory.people.map((p) => (
-            <article key={p.name}>
+          <Radar people={memory.people} today={today()} />
+          <label className="pick">
+            Who should nudge you?
+            <select value={memory.persona} onChange={(e) => save({ ...memory, persona: e.target.value as PersonaId })}>
+              {Object.entries(PERSONAS).map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}
+            </select>
+          </label>
+          {memory.people.map((p, i) => (
+            <article key={p.name} id={`person-${i}`}>
               <h3>{p.name}</h3>
-              <small>{p.lastSpoke ? `Last talked ${pretty(p.lastSpoke)}` : "No call recorded yet"}</small>
+              <small>
+                {p.passedAway ? "In loving memory" : p.lastSpoke ? `Last talked ${pretty(p.lastSpoke)}` : "No call recorded yet"}
+              </small>
               <ul>
-                {p.events.map((e, i) => <li key={`e${i}`}><strong>{e.what}</strong>{e.date && `, ${pretty(e.date)}`}</li>)}
-                {p.facts.map((f, i) => <li key={i}>{f.text}</li>)}
+                {upcoming(p, today()).map((e, j) => (
+                  <li key={`e${j}`}><strong>{e.what}</strong>{e.date && `, ${pretty(e.date)}`}</li>
+                ))}
+                {p.facts.map((f, j) => <li key={j}>{f.text}</li>)}
               </ul>
-              {p.followUp && <p className="ask">Ask next: {p.followUp}</p>}
+              {!p.passedAway && (
+                <>
+                  {p.followUp && <p className="ask">Ask next: {p.followUp}</p>}
+                  <label className="pick">
+                    Stay in touch
+                    <select value={p.everyDays} onChange={(e) => updatePerson(p.name, { everyDays: Number(e.target.value) })}>
+                      {Object.entries(EVERY).map(([days, label]) => <option key={days} value={days}>{label}</option>)}
+                    </select>
+                  </label>
+                </>
+              )}
             </article>
           ))}
         </section>

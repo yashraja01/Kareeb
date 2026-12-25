@@ -1,3 +1,5 @@
+import type { PersonaId } from "./personas";
+
 export type FamilyEvent = { what: string; date: string }; // date is YYYY-MM-DD, or "" if unknown
 
 /** What Sarvam 105B finds in one note, before the user confirms it. */
@@ -7,6 +9,8 @@ export type NotePerson = {
   facts: string[];
   events: FamilyEvent[];
   followUp: string;
+  hardNews: boolean; // illness, grief or another worry
+  passedAway: boolean;
 };
 export type FamilyNote = { reply: string; replyLanguage: "hi-IN" | "en-IN"; people: NotePerson[] };
 export type NoteResult = { transcript: string; note: FamilyNote; audio: string | null };
@@ -18,5 +22,9 @@ export type Person = {
   facts: { text: string; learnedOn: string }[];
   events: FamilyEvent[];
   followUp: string;
+  addedOn: string;
+  everyDays: number; // how often the user wants to talk
+  hardNewsOn: string; // date of the latest hard news, or ""
+  passedAway: boolean;
 };
-export type Memory = { people: Person[]; notes: { text: string; date: string }[] };
+export type Memory = { people: Person[]; notes: { text: string; date: string }[]; persona: PersonaId };

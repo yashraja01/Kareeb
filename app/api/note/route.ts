@@ -1,3 +1,4 @@
+import { friendlyError } from "@/lib/errors";
 import { listen, speak, understand } from "@/lib/sarvam";
 
 export const maxDuration = 180;
@@ -19,10 +20,6 @@ export async function POST(request: Request) {
     });
     return Response.json({ transcript, note, audio: voice });
   } catch (error) {
-    console.error(error);
-    const busy = error instanceof Error && error.message.includes("(429)");
-    return busy
-      ? Response.json({ error: "Lots of people are talking to me right now. Try again in a minute." }, { status: 429 })
-      : Response.json({ error: "Something went wrong. Please try again." }, { status: 500 });
+    return friendlyError(error);
   }
 }

@@ -30,6 +30,12 @@ export function Review({ result, onSave, onDiscard }: Props) {
             <input type="checkbox" checked={p.spoke} onChange={(e) => update(i, { spoke: e.target.checked })} />
             I talked to them today
           </label>
+          {result.note.people.some((found) => found.passedAway) && (
+            <label className="check">
+              <input type="checkbox" checked={p.passedAway} onChange={(e) => update(i, { passedAway: e.target.checked })} />
+              They have passed away
+            </label>
+          )}
           {p.facts.map((fact, j) => (
             <div className="row" key={j}>
               <input aria-label="Detail" value={fact} onChange={(e) => update(i, { facts: replace(p.facts, j, e.target.value) })} />

@@ -1,8 +1,10 @@
 // The browser remembers: everything is kept in localStorage on this device.
+import { isLanguage } from "./languages";
+import { isPersona } from "./personas";
 import type { Memory, NotePerson, Person } from "./types";
 
 const KEY = "kareeb";
-export const emptyMemory: Memory = { people: [], notes: [], persona: "aunty" };
+export const emptyMemory: Memory = { people: [], notes: [], persona: "aunty", language: "" };
 
 const newPerson = (name: string, today: string): Person => ({
   name, lastSpoke: "", facts: [], events: [], followUp: "",
@@ -13,7 +15,17 @@ export function loadMemory(today: string): Memory {
   try {
     const saved: Memory = { ...emptyMemory, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
     // Fill in fields that older versions did not save.
-    return { ...saved, people: saved.people.map((p) => ({ ...newPerson(p.name, today), ...p })) };
+    return {
+      ...saved,
+      persona: isPersona(saved.persona) ? saved.persona : "aunty",
+      language: isLanguage(saved.language) ? saved.language : "",
+      people: saved.people.map((p) => ({
+        ...newPerson(p.name, today),
+        ...p,
+        facts: Array.isArray(p.facts) ? p.facts : [],
+        events: Array.isArray(p.events) ? p.events : [],
+      })),
+    };
   } catch {
     return emptyMemory;
   }

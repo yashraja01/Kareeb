@@ -1,10 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { allDetails } from "@/lib/details";
+import { LANGUAGE_CODES, LANGUAGES, type LanguageCode } from "@/lib/languages";
 import { addNote, emptyMemory, loadMemory, saveMemory } from "@/lib/memory";
 import { PERSONAS, type PersonaId } from "@/lib/personas";
+import { errorText, post } from "@/lib/post";
 import { findNudges, upcoming } from "@/lib/radar";
-import type { Memory, NotePerson, NoteResult, Person } from "@/lib/types";
+import type { Answer, Memory, NotePerson, NoteResult, Person } from "@/lib/types";
+import { WORDS } from "@/lib/words";
+import { BriefingButton } from "./briefing";
+import { MessageButton } from "./message";
 import { NudgeCard } from "./nudge";
 import { Radar } from "./radar";
 import { Review } from "./review";
@@ -19,15 +25,21 @@ const pretty = (date: string) =>
 
 export default function Home() {
   const [memory, setMemory] = useState<Memory>(emptyMemory);
+  const [loaded, setLoaded] = useState(false);
   const [later, setLater] = useState<string[]>([]); // nudges put off until the next visit
   const [status, setStatus] = useState<"idle" | "recording" | "thinking">("idle");
+  const [mode, setMode] = useState<"tell" | "ask">("tell");
+  const [answer, setAnswer] = useState<(Answer & { question: string; audio: string | null }) | null>(null);
   const [typed, setTyped] = useState("");
   const [result, setResult] = useState<NoteResult | null>(null);
   const [error, setError] = useState("");
   const recorder = useRef<MediaRecorder | null>(null);
 
   // localStorage only exists in the browser, so read it after the first render.
-  useEffect(() => setMemory(loadMemory(today())), []);
+  useEffect(() => {
+    setMemory(loadMemory(today()));
+    setLoaded(true);
+  }, []);
 
   const nudge = findNudges(memory.people, today()).find((n) => !later.includes(n.person.name));
 
@@ -50,18 +62,22 @@ export default function Home() {
     save({ ...memory, people: memory.people.map((p) => (p.name === name ? { ...p, ...change } : p)) });
 
   async function send(form: FormData) {
-    memory.people.forEach((p) => form.append("known", p.name));
     setStatus("thinking");
     setError("");
     setResult(null);
+    setAnswer(null);
+    form.append("language", memory.language);
     try {
-      const res = await fetch("/api/note", { method: "POST", body: form });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      setResult(data);
+      if (mode === "ask") {
+        allDetails(memory.people, today()).forEach((d) => form.append("detail", d));
+        setAnswer(await post("/api/ask", form));
+      } else {
+        memory.people.forEach((p) => form.append("known", p.name));
+        setResult(await post("/api/note", form));
+      }
       setTyped("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong.");
+      setError(errorText(e));
     } finally {
       setStatus("idle");
     }
@@ -97,39 +113,90 @@ export default function Home() {
     send(form);
   }
 
+  const { language } = memory;
+  if (!loaded) return <main><h1>Kareeb</h1></main>;
+  if (!language) {
+    return (
+      <main>
+        <h1>Kareeb</h1>
+        <p>Choose your language. I&apos;ll speak to you in it.</p>
+        <div className="languages">
+          {LANGUAGE_CODES.map((code) => (
+            <button key={code} lang={code} aria-label={LANGUAGES[code].name} onClick={() => save({ ...memory, language: code })}>
+              {LANGUAGES[code].native}
+            </button>
+          ))}
+        </div>
+        {error && <p role="alert" className="error">{error}</p>}
+      </main>
+    );
+  }
+  const words = WORDS[language];
+
   return (
     <main>
-      <h1>Kareeb</h1>
-      <p>Tell me anything about your people. I&apos;ll remember.</p>
+      <header>
+        <h1>Kareeb</h1>
+        <select
+          aria-label="Language"
+          value={language}
+          disabled={status !== "idle"}
+          onChange={(e) => { setAnswer(null); save({ ...memory, language: e.target.value as LanguageCode }); }}
+        >
+          {LANGUAGE_CODES.map((code) => <option key={code} value={code}>{LANGUAGES[code].native}</option>)}
+        </select>
+      </header>
+      <p lang={language}>{words.tagline}</p>
+
+      {memory.people.length > 0 && (
+        <div className="modes" role="group" aria-label="What do you want to do?">
+          {(["tell", "ask"] as const).map((m) => (
+            <button key={m} aria-pressed={mode === m} disabled={status !== "idle" || !!result} onClick={() => { setMode(m); setAnswer(null); }}>
+              {m === "tell" ? "Tell" : "Ask"}
+            </button>
+          ))}
+        </div>
+      )}
 
       <button
         className={`mic ${status}`}
+        lang={language}
         disabled={status === "thinking" || !!result}
         onClick={() => (status === "recording" ? recorder.current?.stop() : record())}
       >
-        {{ idle: "Tell me something", recording: "Listening… tap to stop", thinking: "Remembering…" }[status]}
+        {{ idle: words[mode], recording: words.listening, thinking: words.thinking }[status]}
       </button>
 
       <form onSubmit={(e) => { e.preventDefault(); sendTyped(); }}>
         <input
-          aria-label="Type a note"
-          placeholder="Mausi ka operation 12 January ko hai"
+          aria-label={mode === "ask" ? "Type a question" : "Type a note"}
+          placeholder="Or type here"
           value={typed}
           maxLength={2000}
           onChange={(e) => setTyped(e.target.value)}
         />
-        <button disabled={status !== "idle" || !!result || !typed.trim()}>Tell</button>
+        <button disabled={status !== "idle" || !!result || !typed.trim()}>{mode === "ask" ? "Ask" : "Tell"}</button>
       </form>
 
       {error && <p role="alert" className="error">{error}</p>}
 
-      {result && <Review result={result} onSave={remember} onDiscard={() => setResult(null)} />}
+      {result && <Review language={language} result={result} onSave={remember} onDiscard={() => setResult(null)} />}
 
-      {!result && nudge && (
+      {answer && (
+        <section className="answer" aria-label="Answer" aria-live="polite">
+          <blockquote>{answer.question}</blockquote>
+          <p lang={language}><strong>{answer.answer}</strong></p>
+          {answer.audio && <audio controls autoPlay src={`data:audio/wav;base64,${answer.audio}`} />}
+          {answer.sources.length > 0 && <small>From what you told me: {answer.sources.join(" · ")}</small>}
+        </section>
+      )}
+
+      {!result && !answer && nudge && (
         <NudgeCard
-          key={`${nudge.person.name}-${memory.persona}`}
+          key={`${nudge.person.name}-${memory.persona}-${language}`}
           nudge={nudge}
           persona={memory.persona}
+          language={language}
           onTalked={() => updatePerson(nudge.person.name, { lastSpoke: today() })}
           onLater={() => setLater([...later, nudge.person.name])}
         />
@@ -166,6 +233,10 @@ export default function Home() {
                       {Object.entries(EVERY).map(([days, label]) => <option key={days} value={days}>{label}</option>)}
                     </select>
                   </label>
+                  <div className="row wrap">
+                    <BriefingButton key={language} person={p} persona={memory.persona} language={language} today={today()} />
+                    <MessageButton name={p.name} myLanguage={language} />
+                  </div>
                 </>
               )}
             </article>

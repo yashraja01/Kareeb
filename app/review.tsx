@@ -3,10 +3,10 @@
 import { useState } from "react";
 import type { NotePerson, NoteResult } from "@/lib/types";
 
-type Props = { result: NoteResult; onSave: (people: NotePerson[]) => void; onDiscard: () => void };
+type Props = { result: NoteResult; language: string; onSave: (people: NotePerson[]) => void; onDiscard: () => void };
 
 /** Check and correct what Kareeb understood before it is saved. */
-export function Review({ result, onSave, onDiscard }: Props) {
+export function Review({ result, language, onSave, onDiscard }: Props) {
   const [people, setPeople] = useState(result.note.people);
   const update = (i: number, change: Partial<NotePerson>) =>
     setPeople(people.map((p, j) => (j === i ? { ...p, ...change } : p)));
@@ -16,7 +16,7 @@ export function Review({ result, onSave, onDiscard }: Props) {
   return (
     <section aria-label="Review note">
       <blockquote>{result.transcript}</blockquote>
-      <p><strong>{result.note.reply}</strong></p>
+      <p lang={language}><strong>{result.note.reply}</strong></p>
       {result.audio && <audio controls autoPlay src={`data:audio/wav;base64,${result.audio}`} />}
 
       {people.length > 0 && <h2>Did I get this right?</h2>}

@@ -1,3 +1,4 @@
+import type { LanguageCode } from "./languages";
 import type { PersonaId } from "./personas";
 
 export type FamilyEvent = { what: string; date: string }; // date is YYYY-MM-DD, or "" if unknown
@@ -12,7 +13,9 @@ export type NotePerson = {
   hardNews: boolean; // illness, grief or another worry
   passedAway: boolean;
 };
-export type FamilyNote = { reply: string; replyLanguage: "hi-IN" | "en-IN"; people: NotePerson[] };
+export type FamilyNote = { reply: string; inDanger: boolean; people: NotePerson[] };
+export type Briefing = { ask: string[]; spoken: string };
+export type Answer = { answer: string; sources: string[] };
 export type NoteResult = { transcript: string; note: FamilyNote; audio: string | null };
 
 /** What the browser remembers. */
@@ -27,4 +30,9 @@ export type Person = {
   hardNewsOn: string; // date of the latest hard news, or ""
   passedAway: boolean;
 };
-export type Memory = { people: Person[]; notes: { text: string; date: string }[]; persona: PersonaId };
+export type Memory = {
+  people: Person[];
+  notes: { text: string; date: string }[];
+  persona: PersonaId;
+  language: LanguageCode | ""; // "" until the user chooses
+};

@@ -4,15 +4,17 @@ import { useState } from "react";
 import { LANGUAGE_CODES, LANGUAGES, type LanguageCode } from "@/lib/languages";
 import { PERSONAS, type PersonaId } from "@/lib/personas";
 import type { Memory } from "@/lib/types";
+import { KeyForm } from "./key";
 import { Sheet } from "./sheet";
 
 type Props = {
-  memory: Memory; sample: boolean;
+  memory: Memory; sample: boolean; ownKey: boolean;
+  onKey: (key: string) => boolean;
   onChange: (change: Partial<Memory>) => void;
   onPick: (name: string) => void; onSample: () => void; onDelete: () => void; onClose: () => void;
 };
 
-export function Settings({ memory, sample, onChange, onPick, onSample, onDelete, onClose }: Props) {
+export function Settings({ memory, sample, ownKey, onKey, onChange, onPick, onSample, onDelete, onClose }: Props) {
   const [sure, setSure] = useState(false);
   return (
     <Sheet label="Settings" title="Settings" onClose={onClose}>
@@ -38,6 +40,9 @@ export function Settings({ memory, sample, onChange, onPick, onSample, onDelete,
         </>
       )}
 
+      <h3>Sarvam API key</h3>
+      <KeyForm saved={ownKey} onSave={onKey} />
+
       <h3>Your privacy</h3>
       <p>
         What you save stays in this browser, on this device. There is no account, and Kareeb keeps no copy.
@@ -48,7 +53,7 @@ export function Settings({ memory, sample, onChange, onPick, onSample, onDelete,
           <button className="quiet" onClick={onSample}>Try a sample family</button>
           {sure ? (
             <>
-              <p role="alert" className="error">This erases everyone and everything you&apos;ve told Kareeb. It can&apos;t be undone.</p>
+              <p role="alert" className="error">This erases everyone and everything you&apos;ve told Kareeb, and your API key. It can&apos;t be undone.</p>
               <button onClick={onDelete}>Yes, delete everything</button>
               <button className="quiet" onClick={() => setSure(false)}>Keep it</button>
             </>

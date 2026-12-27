@@ -79,6 +79,7 @@ header h1 { flex: 1; }
 .mic.thinking::before { animation: turn 6s linear infinite; }
 @keyframes ripple { from { transform: scale(0.95); } to { transform: scale(1.25); opacity: 0; } }
 @keyframes turn { to { transform: rotate(1turn); } }
+a { color: var(--madder); }
 form { display: flex; gap: 8px; }
 form input { flex: 1; border-color: var(--ink); }
 

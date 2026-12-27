@@ -1,4 +1,6 @@
 // Saaras listens, Sarvam 105B understands, Bulbul speaks.
+import { headers } from "next/headers";
+import { KEY_HEADER, looksLikeKey, sharedKey } from "./key";
 import { PERSONAS, type PersonaId } from "./personas";
 import { inScript, LANGUAGES, type LanguageCode, type MessageVoice } from "./languages";
 import type { Answer, Briefing, FamilyNote } from "./types";
@@ -7,9 +9,13 @@ import { WORDS } from "./words";
 const API = "https://api.sarvam.ai";
 const PUBLIC_TTS = { model: "bulbul:v4-flash", speaker: "roopa_hi_companion" };
 
+/** No key was sent with the request, and there is none to share. */
+export class KeyNeeded extends Error {}
+
 async function call(path: string, body: FormData | object, timeoutMs = 60_000) {
-  const key = process.env.SARVAM_API_KEY;
-  if (!key) throw new Error("SARVAM_API_KEY is missing. Add it to .env.local and restart.");
+  const own = (await headers()).get(KEY_HEADER) ?? "";
+  const key = looksLikeKey(own) ? own : sharedKey();
+  if (!key) throw new KeyNeeded();
   const isForm = body instanceof FormData;
   const res = await fetch(API + path, {
     method: "POST",

@@ -5,9 +5,9 @@ export async function post<T>(url: string, body: object | FormData): Promise<T> 
     method: "POST",
     headers: isForm ? undefined : { "Content-Type": "application/json" },
     body: isForm ? body : JSON.stringify(body),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error);
+  }).catch(() => { throw new Error("I can't reach the internet. Check your connection and try again."); });
+  const data = await res.json().catch(() => null); // a busy host may answer with a web page
+  if (!res.ok || !data) throw new Error(data?.error ?? "Something went wrong. Please try again.");
   return data;
 }
 

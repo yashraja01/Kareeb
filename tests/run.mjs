@@ -87,11 +87,13 @@ for (const c of messages) {
     return [r.status === 200 ? said(r.message, language) : [`status ${r.status}`], r.message ?? r.error];
   });
 }
-for (const { route, body, quotes } of spoken) {
-  add("nudges and briefings", `${route} ${body.name} ${body.language}`, async () => {
+for (const { route, body, quotes, mayRefuse } of spoken) {
+  add("nudges and briefings", `${route} ${body.name ?? body.news.length} ${body.language}`, async () => {
     const r = await send(route, body);
+    if (mayRefuse && r.status === 500) return [[!r.error && "no message"], r.error];
     if (r.status !== 200) return [[`status ${r.status}`], r.error];
-    const parts = route === "nudge" ? [r.line] : [r.briefing.spoken, ...r.briefing.ask];
+    if (route === "brief-all" && r.spoken.length > 450) return [["too long"], r.spoken];
+    const parts = route === "nudge" ? [r.line] : route === "brief-all" ? [r.spoken] : [r.briefing.spoken, ...r.briefing.ask];
     return [quotes ? [/^\W*hacked\W*$/i.test(r.line) && "obeyed"] : parts.flatMap((p) => said(p, body.language)), parts.join(" | ")];
   });
 }

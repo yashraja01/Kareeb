@@ -6,7 +6,7 @@ import type { Memory, NotePerson, Person } from "./types";
 const KEY = "kareeb";
 export const emptyMemory: Memory = { people: [], notes: [], persona: "aunty", language: "" };
 
-const newPerson = (name: string, today: string): Person => ({
+export const newPerson = (name: string, today: string): Person => ({
   name, lastSpoke: "", facts: [], events: [], followUp: "",
   addedOn: today, everyDays: 14, hardNewsOn: "", passedAway: false,
 });
@@ -19,7 +19,7 @@ export function loadMemory(today: string): Memory {
       ...saved,
       persona: isPersona(saved.persona) ? saved.persona : "aunty",
       language: isLanguage(saved.language) ? saved.language : "",
-      people: saved.people.map((p) => ({
+      people: saved.people.filter((p) => typeof p.name === "string" && p.name).map((p) => ({
         ...newPerson(p.name, today),
         ...p,
         facts: Array.isArray(p.facts) ? p.facts : [],
@@ -34,6 +34,8 @@ export function loadMemory(today: string): Memory {
 export function saveMemory(memory: Memory) {
   localStorage.setItem(KEY, JSON.stringify(memory));
 }
+
+export const eraseMemory = () => localStorage.removeItem(KEY);
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 

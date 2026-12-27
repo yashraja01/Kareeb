@@ -41,7 +41,7 @@ export function BriefingButton({ person, persona, language, today }: Props) {
 
   return (
     <>
-      <button className="quiet" disabled={loading} onClick={result ? () => setResult(null) : load}>
+      <button disabled={loading} onClick={result ? () => setResult(null) : load}>
         {loading ? "One second…" : result ? "Close briefing" : "Brief me"}
       </button>
       {error && <p role="alert" className="error">{error}</p>}

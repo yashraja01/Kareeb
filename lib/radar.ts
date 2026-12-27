@@ -6,6 +6,8 @@ export type Nudge = { person: Person; kind: "soon" | "passed" | "overdue"; reaso
 const DAY = 86_400_000;
 export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
 
+export const addDays = (date: string, days: number) => new Date(Date.parse(date) + days * DAY).toISOString().slice(0, 10);
+
 const daysApart = (p: Person, today: string) => Math.max(0, daysBetween(p.lastSpoke || p.addedOn, today));
 
 /** 0 means you just talked, 1 means a call is due, above 1 is overdue. */
@@ -39,9 +41,26 @@ export function findNudges(people: Person[], today: string): Nudge[] {
       found.push({ person, kind: "passed", reason: `${passed.what} was ${ago(days)}`, gentle, rank: 200 - days });
     } else if (due >= 1) {
       const days = daysApart(person, today);
-      const reason = person.lastSpoke ? `You last talked ${ago(days)}` : `No call since you added them ${ago(days)}`;
+      const reason = person.lastSpoke ? `You last talked ${ago(days)}` : `No call recorded in ${days} days`;
       found.push({ person, kind: "overdue", reason, gentle, rank: Math.min(due, 99) });
     }
   }
   return found.sort((a, b) => b.rank - a.rank);
+}
+
+export type BriefLine = { person: Person; reason: string; gentle: boolean; urgent: boolean };
+
+/** One line about everyone: people who need a call first, then the rest, starting with whoever is drifting most. */
+export function roundUp(people: Person[], today: string): BriefLine[] {
+  const nudges = findNudges(people, today);
+  const rest = people
+    .filter((p) => !p.passedAway && !nudges.some((n) => n.person === p))
+    .sort((a, b) => drift(b, today) - drift(a, today))
+    .map((person) => {
+      const next = person.events.find((e) => e.date && daysBetween(today, e.date) >= 0 && daysBetween(today, e.date) <= 14);
+      const days = daysApart(person, today);
+      const talked = !person.lastSpoke ? "No call recorded yet" : days === 0 ? "You talked today" : `You last talked ${ago(days)}`;
+      return { person, reason: next ? `${next.what} is ${when(daysBetween(today, next.date))}` : talked, gentle: isGentle(person, today), urgent: false };
+    });
+  return [...nudges.map((n) => ({ person: n.person, reason: n.reason, gentle: n.gentle, urgent: true })), ...rest];
 }

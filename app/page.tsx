@@ -2,26 +2,25 @@
 
 import { useEffect, useRef, useState } from "react";
 import { allDetails } from "@/lib/details";
-import { LANGUAGE_CODES, LANGUAGES, type LanguageCode } from "@/lib/languages";
-import { addNote, emptyMemory, loadMemory, saveMemory } from "@/lib/memory";
-import { PERSONAS, type PersonaId } from "@/lib/personas";
+import { LANGUAGE_CODES, LANGUAGES } from "@/lib/languages";
+import { addNote, emptyMemory, eraseMemory, loadMemory, saveMemory } from "@/lib/memory";
 import { errorText, post } from "@/lib/post";
-import { findNudges, upcoming } from "@/lib/radar";
+import { addDays, findNudges } from "@/lib/radar";
+import { sampleMemory } from "@/lib/sample";
 import type { Answer, Memory, NotePerson, NoteResult, Person } from "@/lib/types";
 import { WORDS } from "@/lib/words";
-import { BriefingButton } from "./briefing";
-import { MessageButton } from "./message";
+import { BriefAll } from "./everyone";
+import { Icon } from "./icons";
 import { NudgeCard } from "./nudge";
+import { PersonSheet } from "./person";
 import { Radar } from "./radar";
 import { Review } from "./review";
+import { Settings } from "./settings";
+import { Sheet } from "./sheet";
 
 const MAX_SECONDS = 28; // Saaras accepts clips of up to 30 seconds
 
-const EVERY = { 3: "every few days", 7: "every week", 14: "every 2 weeks", 30: "every month", 90: "every 3 months" };
-
-const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
-const pretty = (date: string) =>
-  new Date(`${date}T00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+const realToday = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
 
 export default function Home() {
   const [memory, setMemory] = useState<Memory>(emptyMemory);
@@ -30,6 +29,10 @@ export default function Home() {
   const [status, setStatus] = useState<"idle" | "recording" | "thinking">("idle");
   const [mode, setMode] = useState<"tell" | "ask">("tell");
   const [answer, setAnswer] = useState<(Answer & { question: string; audio: string | null }) | null>(null);
+  const [sample, setSample] = useState(false); // the sample family is never saved
+  const [ahead, setAhead] = useState(0); // days fast-forwarded, with the sample family only
+  const [open, setOpen] = useState<{ person: string } | "settings" | "everyone" | null>(null); // which sheet is showing
+  const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState("");
   const [result, setResult] = useState<NoteResult | null>(null);
   const [error, setError] = useState("");
@@ -37,15 +40,16 @@ export default function Home() {
 
   // localStorage only exists in the browser, so read it after the first render.
   useEffect(() => {
-    setMemory(loadMemory(today()));
+    setMemory(loadMemory(realToday()));
     setLoaded(true);
   }, []);
 
-  const nudge = findNudges(memory.people, today()).find((n) => !later.includes(n.person.name));
+  const today = addDays(realToday(), ahead);
+  const nudge = findNudges(memory.people, today).find((n) => !later.includes(n.person.name));
 
   function save(updated: Memory): boolean {
     try {
-      saveMemory(updated);
+      if (!sample) saveMemory(updated);
       setMemory(updated);
       return true;
     } catch {
@@ -55,7 +59,7 @@ export default function Home() {
   }
 
   function remember(people: NotePerson[]) {
-    if (result && save(addNote(memory, result.transcript, people, today()))) setResult(null);
+    if (result && save(addNote(memory, result.transcript, people, today))) setResult(null);
   }
 
   const updatePerson = (name: string, change: Partial<Person>) =>
@@ -69,7 +73,7 @@ export default function Home() {
     form.append("language", memory.language);
     try {
       if (mode === "ask") {
-        allDetails(memory.people, today()).forEach((d) => form.append("detail", d));
+        allDetails(memory.people, today).forEach((d) => form.append("detail", d));
         setAnswer(await post("/api/ask", form));
       } else {
         memory.people.forEach((p) => form.append("known", p.name));
@@ -113,13 +117,36 @@ export default function Home() {
     send(form);
   }
 
-  const { language } = memory;
+  function showSample(on: boolean) {
+    setMemory(on && memory.language ? sampleMemory(realToday(), memory.language) : loadMemory(realToday()));
+    setSample(on);
+    setAhead(0);
+    setLater([]);
+    setMode("tell");
+    setOpen(null);
+    setError("");
+  }
+
+  function forgetEverything() {
+    try {
+      eraseMemory();
+      setMemory(emptyMemory);
+      setMode("tell");
+      setLater([]);
+    } catch {
+      setError("I couldn't delete that. Clear this site's data in your browser settings.");
+    }
+    setOpen(null);
+  }
+
+  const { language, people } = memory;
   if (!loaded) return <main><h1>Kareeb</h1></main>;
   if (!language) {
     return (
       <main>
         <h1>Kareeb</h1>
-        <p>Choose your language. I&apos;ll speak to you in it.</p>
+        <h2>Choose your language</h2>
+        <p>I&apos;ll speak to you in it.</p>
         <div className="languages">
           {LANGUAGE_CODES.map((code) => (
             <button key={code} lang={code} aria-label={LANGUAGES[code].name} onClick={() => save({ ...memory, language: code })}>
@@ -132,116 +159,134 @@ export default function Home() {
     );
   }
   const words = WORDS[language];
+  const busy = status !== "idle";
+  const chosen = open && typeof open === "object" ? people.find((p) => p.name === open.person) : undefined;
 
   return (
     <main>
       <header>
         <h1>Kareeb</h1>
-        <select
-          aria-label="Language"
-          value={language}
-          disabled={status !== "idle"}
-          onChange={(e) => { setAnswer(null); save({ ...memory, language: e.target.value as LanguageCode }); }}
-        >
-          {LANGUAGE_CODES.map((code) => <option key={code} value={code}>{LANGUAGES[code].native}</option>)}
-        </select>
+        {people.filter((p) => !p.passedAway).length > 1 && (
+          <button className="white" disabled={busy} onClick={() => setOpen("everyone")}>Brief all</button>
+        )}
+        <button className="round white" aria-label="Settings" disabled={busy} onClick={() => setOpen("settings")}><Icon name="settings" /></button>
       </header>
-      <p lang={language}>{words.tagline}</p>
 
-      {memory.people.length > 0 && (
+      {sample && (
+        <div className="time" role="group" aria-label="Sample family">
+          <span aria-live="polite">{ahead ? `${ahead} days later` : "Sample family"}</span>
+          <button className="white" disabled={busy} onClick={() => { setAhead(ahead + 7); setLater([]); }}>Skip a week</button>
+          <button className="plain" disabled={busy} onClick={() => showSample(false)}>Exit</button>
+        </div>
+      )}
+
+      <Radar people={people} today={today} onPick={(person) => setOpen({ person })} />
+
+      {nudge ? (
+        <NudgeCard
+          key={`${nudge.person.name}-${nudge.reason}-${memory.persona}-${language}`}
+          nudge={nudge}
+          persona={memory.persona}
+          language={language}
+          onReady={() => setOpen({ person: nudge.person.name })}
+          onTalked={() => updatePerson(nudge.person.name, { lastSpoke: today })}
+          onLater={() => setLater([...later, nudge.person.name])}
+        />
+      ) : people.length > 0 ? (
+        <section className="nudge"><h2>No calls due today</h2></section>
+      ) : (
+        <section className="nudge">
+          <h2 lang={language}>{words.tagline}</h2>
+          <button className="white" disabled={busy} onClick={() => showSample(true)}>Try a sample family</button>
+        </section>
+      )}
+
+      {error && <p role="alert" className="error">{error}</p>}
+
+      {people.length > 0 && (
         <div className="modes" role="group" aria-label="What do you want to do?">
           {(["tell", "ask"] as const).map((m) => (
-            <button key={m} aria-pressed={mode === m} disabled={status !== "idle" || !!result} onClick={() => { setMode(m); setAnswer(null); }}>
+            <button key={m} aria-pressed={mode === m} disabled={busy} onClick={() => setMode(m)}>
               {m === "tell" ? "Tell" : "Ask"}
             </button>
           ))}
         </div>
       )}
 
-      <button
-        className={`mic ${status}`}
-        lang={language}
-        disabled={status === "thinking" || !!result}
-        onClick={() => (status === "recording" ? recorder.current?.stop() : record())}
-      >
-        {{ idle: words[mode], recording: words.listening, thinking: words.thinking }[status]}
-      </button>
+      {typing ? (
+        <form onSubmit={(e) => { e.preventDefault(); sendTyped(); }}>
+          <button type="button" className="round" aria-label="Speak instead" disabled={busy} onClick={() => setTyping(false)}><Icon name="mic" /></button>
+          <input
+            autoFocus
+            lang={language}
+            aria-label={mode === "ask" ? "Type a question" : "Type a note"}
+            placeholder={words[mode]}
+            value={typed}
+            maxLength={2000}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+          <button className="green" disabled={busy || !typed.trim()}>{busy ? "…" : mode === "ask" ? "Ask" : "Tell"}</button>
+        </form>
+      ) : (
+        <div className="talk">
+          <button className="round white" aria-label="Type instead" disabled={busy} onClick={() => setTyping(true)}><Icon name="type" /></button>
+          <button
+            className={`mic ${status}`}
+            aria-labelledby="mic-label"
+            disabled={status === "thinking"}
+            onClick={() => (status === "recording" ? recorder.current?.stop() : record())}
+          >
+            <Icon name={status === "recording" ? "stop" : "mic"} size={40} />
+          </button>
+          <p id="mic-label" lang={language} aria-live="polite">
+            {{ idle: words[mode], recording: words.listening, thinking: words.thinking }[status]}
+          </p>
+        </div>
+      )}
 
-      <form onSubmit={(e) => { e.preventDefault(); sendTyped(); }}>
-        <input
-          aria-label={mode === "ask" ? "Type a question" : "Type a note"}
-          placeholder="Or type here"
-          value={typed}
-          maxLength={2000}
-          onChange={(e) => setTyped(e.target.value)}
-        />
-        <button disabled={status !== "idle" || !!result || !typed.trim()}>{mode === "ask" ? "Ask" : "Tell"}</button>
-      </form>
-
-      {error && <p role="alert" className="error">{error}</p>}
-
-      {result && <Review language={language} result={result} onSave={remember} onDiscard={() => setResult(null)} />}
+      {result && <Review language={language} error={error} result={result} onSave={remember} onDiscard={() => setResult(null)} />}
 
       {answer && (
-        <section className="answer" aria-label="Answer" aria-live="polite">
-          <blockquote>{answer.question}</blockquote>
-          <p lang={language}><strong>{answer.answer}</strong></p>
+        <Sheet label="Answer" title={answer.question} onClose={() => setAnswer(null)}>
+          <p className="reply" lang={language}>{answer.answer}</p>
           {answer.audio && <audio controls autoPlay src={`data:audio/wav;base64,${answer.audio}`} />}
           {answer.sources.length > 0 && <small>From what you told me: {answer.sources.join(" · ")}</small>}
-        </section>
+        </Sheet>
       )}
 
-      {!result && !answer && nudge && (
-        <NudgeCard
-          key={`${nudge.person.name}-${memory.persona}-${language}`}
-          nudge={nudge}
+      {chosen && (
+        <PersonSheet
+          key={chosen.name}
+          person={chosen}
           persona={memory.persona}
           language={language}
-          onTalked={() => updatePerson(nudge.person.name, { lastSpoke: today() })}
-          onLater={() => setLater([...later, nudge.person.name])}
+          today={today}
+          onChange={(change) => updatePerson(chosen.name, change)}
+          onClose={() => setOpen(null)}
         />
       )}
 
-      {memory.people.length > 0 && (
-        <section aria-label="Your people">
-          <h2>Your people</h2>
-          <Radar people={memory.people} today={today()} />
-          <label className="pick">
-            Who should nudge you?
-            <select value={memory.persona} onChange={(e) => save({ ...memory, persona: e.target.value as PersonaId })}>
-              {Object.entries(PERSONAS).map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}
-            </select>
-          </label>
-          {memory.people.map((p, i) => (
-            <article key={p.name} id={`person-${i}`}>
-              <h3>{p.name}</h3>
-              <small>
-                {p.passedAway ? "In loving memory" : p.lastSpoke ? `Last talked ${pretty(p.lastSpoke)}` : "No call recorded yet"}
-              </small>
-              <ul>
-                {upcoming(p, today()).map((e, j) => (
-                  <li key={`e${j}`}><strong>{e.what}</strong>{e.date && `, ${pretty(e.date)}`}</li>
-                ))}
-                {p.facts.map((f, j) => <li key={j}>{f.text}</li>)}
-              </ul>
-              {!p.passedAway && (
-                <>
-                  {p.followUp && <p className="ask">Ask next: {p.followUp}</p>}
-                  <label className="pick">
-                    Stay in touch
-                    <select value={p.everyDays} onChange={(e) => updatePerson(p.name, { everyDays: Number(e.target.value) })}>
-                      {Object.entries(EVERY).map(([days, label]) => <option key={days} value={days}>{label}</option>)}
-                    </select>
-                  </label>
-                  <div className="row wrap">
-                    <BriefingButton key={language} person={p} persona={memory.persona} language={language} today={today()} />
-                    <MessageButton name={p.name} myLanguage={language} />
-                  </div>
-                </>
-              )}
-            </article>
-          ))}
-        </section>
+      {open === "everyone" && (
+        <BriefAll
+          people={people}
+          persona={memory.persona}
+          language={language}
+          today={today}
+          onPick={(person) => setOpen({ person })}
+          onClose={() => setOpen(null)}
+        />
+      )}
+
+      {open === "settings" && (
+        <Settings
+          memory={memory}
+          sample={sample}
+          onChange={(change) => save({ ...memory, ...change })}
+          onPick={(person) => setOpen({ person })}
+          onSample={() => showSample(true)}
+          onDelete={forgetEverything}
+          onClose={() => setOpen(null)}
+        />
       )}
     </main>
   );

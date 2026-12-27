@@ -232,6 +232,49 @@ Example JSON. Yours must be all in ${LANGUAGES[language].name}: {"ask":["Which s
   return JSON.parse(reply);
 }
 
+/** A name in the listener's script. The model tends to swap relatives, such as "Bua" for "Baba". */
+export async function localName(name: string, language: LanguageCode): Promise<string> {
+  if (language === "en-IN") return name;
+  const { transliterated_text } = await call("/transliterate", { input: name, source_language_code: "auto", target_language_code: language }, 20_000);
+  return transliterated_text?.trim() || name;
+}
+
+const numbers = (text: string) => (text.replace(/\p{Nd}/gu, (d) => String(digitValue(d))).match(/\d+/g) ?? []).sort().join();
+/** Unicode keeps every script's digits in a run from 0 to 9, so count back to its zero. */
+function digitValue(digit: string): number {
+  const code = digit.codePointAt(0)!;
+  let zero = code;
+  while (code - zero < 9 && /\p{Nd}/u.test(String.fromCodePoint(zero - 1))) zero--;
+  return code - zero;
+}
+
+const letters = (text: string) => text.normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+
+export type News = { name: string; reason: string };
+
+/** Sarvam 105B: a round-up of several people, one short sentence each. Code checks every name and number. */
+export async function briefEveryone(people: News[], persona: PersonaId, language: LanguageCode, retry = true): Promise<string> {
+  const named = await Promise.all(people.map(async (p) => ({ ...p, name: await localName(p.name, language) })));
+  const reply = await chat(
+    `You are ${PERSONAS[persona].style}
+Give the user a quick spoken round-up of their family and friends, who are not in the conversation.
+${ONLY_DATA}
+- lines: exactly ${named.length}, one for each numbered item, in the same order. Each is one short spoken sentence of under 70 characters in ${inLanguage(language)}. Say the person's name and their news, and nothing else. Copy each name exactly as it is spelt in the item. Keep numbers as digits, such as 20. "You" in the news is the user: it is the user who has not talked to them. Don't assume anyone's gender. Never invent news, feelings or advice. No emoji, quotes or stage directions.
+
+Example items: 1. Chachu: Interview is tomorrow 2. Tauji: You last talked 20 days ago 3. Amit: No call recorded in 30 days
+Example JSON, for its shape. Yours must be all in ${LANGUAGES[language].name}: {"lines":["Chachu's interview is tomorrow.","You last talked to Tauji 20 days ago.","You haven't talked to Amit in 30 days."]}`,
+    named.map((p, i) => `${i + 1}. ${p.name}: ${p.reason}`).join("\n"),
+    { temperature: retry ? 0 : 0.4, max_tokens: 900, response_format: jsonFormat("round_up", object({ lines: list })) },
+  );
+  const spoken = (JSON.parse(reply).lines as string[]).map((l) => l.replace(/<[^>]*>|\[[^\]]*\]|["“”]/g, "").trim());
+  // Grammar changes how a name ends, and vowel signs vary, so match the letters it starts with.
+  const right = spoken.length === named.length && named.every(({ name, reason }, i) =>
+    letters(spoken[i]).includes(letters(name).slice(0, Math.ceil(letters(name).length * 0.6))) && numbers(spoken[i]) === numbers(`${name} ${reason}`));
+  if (right) return spoken.join(" ");
+  if (retry) return briefEveryone(people, persona, language, false);
+  throw new Error(`Sarvam 105B got a name or number wrong: ${JSON.stringify(spoken)}`);
+}
+
 /** Sarvam 105B: answer from saved details only, and say which details were used. */
 export async function answerFrom(question: string, details: string[], language: LanguageCode): Promise<Answer> {
   const reply = await chat(
